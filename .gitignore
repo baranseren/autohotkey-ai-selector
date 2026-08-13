@@ -1,4 +1,5 @@
 F1_AIUsage.ini
+build/
 *.log
 *.tmp
 *.bak
