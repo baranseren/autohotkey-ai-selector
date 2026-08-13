@@ -1,0 +1,10 @@
+F1_AIUsage.ini
+*.log
+*.tmp
+*.bak
+*.old
+*.exe
+.idea/
+.vscode/
+Thumbs.db
+Desktop.ini
