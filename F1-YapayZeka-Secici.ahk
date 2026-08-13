@@ -5,45 +5,103 @@
 ; Copyright (c) 2026 Baran SEREN
 ; SPDX-License-Identifier: MIT
 
-; F1'e basıldığında seçili metni panoya kopyalar ve sabit HTTPS
+; Varsayılan F1 kısayoluna basıldığında seçili metni panoya kopyalar ve sabit HTTPS
 ; adreslerinden oluşan yapay zekâ seçicisini gösterir. Araç metni
 ; hiçbir servise otomatik yapıştırmaz veya göndermez.
 
-F1:: {
+g_selector := ""
+g_selectorHotkey := ""
+g_settingsIniPath := ""
+InitializeApplication()
+
+; InitializeApplication() — ayar dosyasını, dinamik kısayolu ve tepsi menüsünü hazırlar.
+; Kullanım: InitializeApplication()
+InitializeApplication() {
+    global g_selectorHotkey, g_settingsIniPath
+    settingsDirectoryOverride := Trim(EnvGet("AHK_AI_SELECTOR_DATA_DIR"))
+    settingsDirectory := settingsDirectoryOverride != "" ? settingsDirectoryOverride : A_AppData "\AutoHotkeyAISelector"
+    DirCreate settingsDirectory
+    g_settingsIniPath := settingsDirectory "\F1_AIUsage.ini"
+    configuredHotkey := Trim(IniRead(g_settingsIniPath, "Settings", "Hotkey", "F1"))
+    if (configuredHotkey = "")
+        configuredHotkey := "F1"
+    try {
+        Hotkey configuredHotkey, HandleSelectorHotkey, "On"
+        g_selectorHotkey := configuredHotkey
+    } catch {
+        Hotkey "F1", HandleSelectorHotkey, "On"
+        g_selectorHotkey := "F1"
+        IniWrite "F1", g_settingsIniPath, "Settings", "Hotkey"
+    }
+    A_TrayMenu.Add()
+    A_TrayMenu.Add("Kısayolu Değiştir...", ConfigureSelectorHotkey)
+}
+
+; HandleSelectorHotkey(*) — seçili metni kopyalar ve yapay zekâ seçicisini gösterir.
+; Kullanım: Hotkey "F1", HandleSelectorHotkey
+HandleSelectorHotkey(*) {
+    global g_selectorHotkey
+    Hotkey g_selectorHotkey, HandleSelectorHotkey, "Off"
     clipboardBackup := ClipboardAll()
-    A_Clipboard := ""
-    Send "^c"
-    selection := ClipWait(0.6) ? A_Clipboard : ""
-    if (selection = "")
-        A_Clipboard := clipboardBackup
-    ShowAiSelector(selection)
+    try {
+        A_Clipboard := ""
+        Send "^c"
+        selection := ClipWait(0.6) ? A_Clipboard : ""
+        if (selection = "")
+            A_Clipboard := clipboardBackup
+        ShowAiSelector(selection)
+    } finally {
+        Hotkey g_selectorHotkey, HandleSelectorHotkey, "On"
+    }
+}
+
+; ConfigureSelectorHotkey(*) — tepsi menüsünden yeni AutoHotkey kısayolunu kaydeder.
+; Kullanım: ConfigureSelectorHotkey()
+ConfigureSelectorHotkey(*) {
+    global g_selectorHotkey, g_settingsIniPath
+    prompt := "Yeni kısayolu AutoHotkey v2 biçiminde yazın.`n`nÖrnekler: F2, ^!A (Ctrl+Alt+A), #Q (Win+Q)"
+    result := InputBox(prompt, "Yapay Zekâ Seçici Kısayolu", "w480 h180", g_selectorHotkey)
+    if (result.Result != "OK")
+        return
+    newHotkey := Trim(result.Value)
+    if (newHotkey = "" || newHotkey = g_selectorHotkey)
+        return
+    try {
+        Hotkey newHotkey, HandleSelectorHotkey, "On"
+    } catch as caughtError {
+        MsgBox "Kısayol geçersiz veya kullanılamıyor.`n`n" caughtError.Message, "Kısayol Değiştirilemedi", "Iconx"
+        return
+    }
+    oldHotkey := g_selectorHotkey
+    Hotkey oldHotkey, HandleSelectorHotkey, "Off"
+    g_selectorHotkey := newHotkey
+    IniWrite newHotkey, g_settingsIniPath, "Settings", "Hotkey"
+    MsgBox "Yeni kısayol kaydedildi: " newHotkey, "Kısayol Değiştirildi", "Iconi"
 }
 
 ; ShowAiSelector(selection) — servis kartlarını oluşturur ve pencereyi gösterir.
 ; Kullanım: ShowAiSelector("özetle: ...")
 ShowAiSelector(selection) {
-    global g_selector
+    global g_selector, g_settingsIniPath
     if (IsSet(g_selector) && g_selector != "")
         CloseSelector()
 
-    settingsDirectory := A_AppData "\AutoHotkeyAISelector"
-    try DirCreate settingsDirectory
-    iniPath := settingsDirectory "\F1_AIUsage.ini"
+    iniPath := g_settingsIniPath
     services := [
-        Map("name","Gemini",     "key","Gemini",     "url","https://gemini.google.com/app", "color","4285F4", "logo","gemini.png"),
-        Map("name","ChatGPT",    "key","ChatGPT",    "url","https://chatgpt.com/",          "color","10A37F", "logo","chatgpt.png"),
-        Map("name","Claude",     "key","Claude",     "url","https://claude.ai/new",         "color","D97757", "logo","claude.png"),
-        Map("name","Grok",       "key","Grok",       "url","https://grok.com/",             "color","1D1D1F", "logo","grok.png"),
-        Map("name","Kimi",       "key","Kimi",       "url","https://www.kimi.com/",         "color","2757F5", "logo","kimi.png"),
-        Map("name","Meta AI",    "key","MetaAI",     "url","https://www.meta.ai/",          "color","0668E1", "logo","meta.png"),
-        Map("name","Qwen",       "key","Qwen",       "url","https://chat.qwen.ai/",         "color","4D53E8", "logo","qwen.png"),
-        Map("name","Z.ai",       "key","Zai",        "url","https://z.ai/chat/",            "color","1A1A1A", "logo","zai.png"),
-        Map("name","DeepSeek",   "key","DeepSeek",   "url","https://chat.deepseek.com/",    "color","4D6BFE", "logo","deepseek.png"),
-        Map("name","Mistral",    "key","Mistral",    "url","https://chat.mistral.ai/",      "color","FF7000", "logo","mistral.png"),
-        Map("name","Perplexity", "key","Perplexity", "url","https://www.perplexity.ai/",    "color","20808D", "logo","perplexity.png"),
-        Map("name","Sakana Chat","key","SakanaChat", "url","https://chat.sakana.ai/",       "color","E10600", "logo","sakana.png"),
-        Map("name","Cursor",     "key","Cursor",     "url","https://cursor.com/agents",      "color","1B1A18", "logo","cursor.png"),
-        Map("name","Microsoft Copilot", "key","MicrosoftCopilot", "url","https://copilot.microsoft.com/", "color","0078D4", "logo","copilot.png")
+        Map("name","Gemini",     "key","Gemini",     "url","https://gemini.google.com/app", "color","4285F4", "badge","G"),
+        Map("name","ChatGPT",    "key","ChatGPT",    "url","https://chatgpt.com/",          "color","10A37F", "badge","C"),
+        Map("name","Claude",     "key","Claude",     "url","https://claude.ai/new",         "color","D97757", "badge","C"),
+        Map("name","Grok",       "key","Grok",       "url","https://grok.com/",             "color","1D1D1F", "badge","G"),
+        Map("name","Kimi",       "key","Kimi",       "url","https://www.kimi.com/",         "color","2757F5", "badge","K"),
+        Map("name","Meta AI",    "key","MetaAI",     "url","https://www.meta.ai/",          "color","0668E1", "badge","M"),
+        Map("name","Qwen",       "key","Qwen",       "url","https://chat.qwen.ai/",         "color","4D53E8", "badge","Q"),
+        Map("name","Z.ai",       "key","Zai",        "url","https://z.ai/chat/",            "color","1A1A1A", "badge","Z"),
+        Map("name","DeepSeek",   "key","DeepSeek",   "url","https://chat.deepseek.com/",    "color","4D6BFE", "badge","D"),
+        Map("name","Mistral",    "key","Mistral",    "url","https://chat.mistral.ai/",      "color","FF7000", "badge","M"),
+        Map("name","Perplexity", "key","Perplexity", "url","https://www.perplexity.ai/",    "color","20808D", "badge","P"),
+        Map("name","Sakana Chat","key","SakanaChat", "url","https://chat.sakana.ai/",       "color","E10600", "badge","S"),
+        Map("name","Cursor",     "key","Cursor",     "url","https://cursor.com/agents",      "color","1B1A18", "badge","C"),
+        Map("name","Microsoft Copilot", "key","MicrosoftCopilot", "url","https://copilot.microsoft.com/", "color","0078D4", "badge","M")
     ]
     for service in services
         service["count"] := ReadUsageCount(iniPath, service["key"])
@@ -66,18 +124,15 @@ ShowAiSelector(selection) {
 
     selectorGui.SetFont("s13 Bold", "Segoe UI")
     cards := []
-    logoDirectory := A_ScriptDir "\Logolar"
     for index, service in services {
         column := Mod(index - 1, 4), row := (index - 1) // 4
         x := 14 + column * 160
-        logoY := 44 + row * 112
-        cardY := logoY + 44
-        logoPath := logoDirectory "\" service["logo"]
-        if FileExist(logoPath) {
-            imageControl := selectorGui.Add("Picture", "x" (x + 55) " y" logoY " w40 h40", logoPath)
-            imageControl.OnEvent("Click", CreateCardClickHandler(index))
-        }
-        countControl := selectorGui.Add("Text", "x" (x + 106) " y" logoY " w44 h16 Right cGray", String(service["count"]))
+        badgeY := 44 + row * 112
+        cardY := badgeY + 44
+        badgeControl := selectorGui.Add("Text", "x" (x + 55) " y" badgeY " w40 h40 Center +0x200 Background" service["color"] " cWhite", service["badge"])
+        badgeControl.SetFont("s13 Bold")
+        badgeControl.OnEvent("Click", CreateCardClickHandler(index))
+        countControl := selectorGui.Add("Text", "x" (x + 106) " y" badgeY " w44 h16 Right cGray", String(service["count"]))
         countControl.SetFont("s8 Norm")
         countControl.OnEvent("Click", CreateCardClickHandler(index))
         cardControl := selectorGui.Add("Text", "x" x " y" cardY " w150 h52 Center +0x200 Background" service["color"] " cWhite", GetCardText(index, service["name"], false))
